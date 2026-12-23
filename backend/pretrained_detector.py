@@ -68,38 +68,62 @@ def _load_model():
     return _model
 
 
-def _face_or_image(image: Image.Image) -> Image.Image:
+def _face_crop(image: Image.Image):
+    """Return the largest detected face crop; this checkpoint is face-image specific."""
     rgb = np.asarray(image.convert("RGB"))
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     faces = _face_detector.detectMultiScale(
         gray, scaleFactor=1.1, minNeighbors=4, minSize=(48, 48)
     )
-    if len(faces):
-        x, y, w, h = max(faces, key=lambda box: int(box[2]) * int(box[3]))
-        pad_x, pad_y = int(w * 0.18), int(h * 0.18)
-        x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
-        x1, y1 = min(rgb.shape[1], x + w + pad_x), min(rgb.shape[0], y + h + pad_y)
-        return Image.fromarray(rgb[y0:y1, x0:x1])
-    return image.convert("RGB")
+    if not len(faces):
+        return None
+    x, y, w, h = max(faces, key=lambda box: int(box[2]) * int(box[3]))
+    pad_x, pad_y = int(w * 0.18), int(h * 0.18)
+    x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
+    x1, y1 = min(rgb.shape[1], x + w + pad_x), min(rgb.shape[0], y + h + pad_y)
+    return Image.fromarray(rgb[y0:y1, x0:x1])
+
+
+def _decision(p_fake: float):
+    """Conservative abstention band; thresholds require dataset-specific calibration."""
+    if p_fake >= 0.65:
+        return 1, "AI Generated (Fake)"
+    if p_fake <= 0.35:
+        return 0, "Real"
+    return -1, "Inconclusive"
 
 
 @torch.inference_mode()
 def _score_image(image: Image.Image) -> dict:
     model = _load_model()
-    crop = _face_or_image(image)
+    crop = _face_crop(image)
+    if crop is None:
+        return {
+            "label_id": -1,
+            "label": "Inconclusive",
+            "confidence": 0.5,
+            "fake_probability": 0.5,
+            "real_probability": 0.5,
+            "decision_threshold": 0.5,
+            "model": "DeepShield EfficientNet-B4",
+            "input_scope": "unsupported: no detectable face",
+            "reason": "This checkpoint is trained for face images. No face was detected, so it cannot reliably assess this image.",
+            "uncertainty_std": 0.0,
+        }
     x = _transform(crop).unsqueeze(0)
     p_real = float(model(x).reshape(-1)[0].item())
     p_fake = 1.0 - p_real
-    label = "Real" if p_real >= 0.5 else "AI Generated (Fake)"
+    label_id, label = _decision(p_fake)
     return {
-        "label_id": 0 if p_real >= 0.5 else 1,
+        "label_id": label_id,
         "label": label,
-        "confidence": max(p_real, p_fake),
+        "confidence": max(p_real, p_fake) if label_id >= 0 else 0.5,
         "fake_probability": p_fake,
         "real_probability": p_real,
         "decision_threshold": 0.5,
+        "decision_band": [0.35, 0.65],
         "model": "DeepShield EfficientNet-B4",
-        "input_scope": "largest detected face" if crop.size != image.size else "full image (no face detected)",
+        "input_scope": "largest detected face",
         "uncertainty_std": 0.0,
     }
 
@@ -130,21 +154,36 @@ def predict_video_bytes(raw: bytes, suffix: str = ".mp4", max_frames: int = 12) 
                 continue
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             result = _score_image(Image.fromarray(rgb))
-            probs.append(float(result["fake_probability"]))
+            if result.get("input_scope") == "largest detected face":
+                probs.append(float(result["fake_probability"]))
         cap.release()
-        if not probs:
-            raise ValueError("No frames could be extracted from the video.")
+        if len(probs) < 3:
+            return {
+                "label_id": -1,
+                "label": "Inconclusive",
+                "confidence": 0.5,
+                "fake_probability": 0.5,
+                "decision_threshold": 0.5,
+                "model": "DeepShield EfficientNet-B4 (sampled-frame aggregation)",
+                "frames_analyzed": len(indices),
+                "face_frames_analyzed": len(probs),
+                "reason": "Fewer than three sampled frames contained a detectable face. This face-focused model cannot reliably assess this video.",
+                "uncertainty_std": 0.0,
+            }
         p_fake = float(np.mean(probs))
+        label_id, label = _decision(p_fake)
         return {
-            "label_id": 1 if p_fake >= 0.5 else 0,
-            "label": "AI Generated (Fake)" if p_fake >= 0.5 else "Real",
-            "confidence": max(p_fake, 1.0 - p_fake),
+            "label_id": label_id,
+            "label": label,
+            "confidence": max(p_fake, 1.0 - p_fake) if label_id >= 0 else 0.5,
             "fake_probability": p_fake,
             "decision_threshold": 0.5,
+            "decision_band": [0.35, 0.65],
             "model": "DeepShield EfficientNet-B4 (sampled-frame aggregation)",
-            "frames_analyzed": len(probs),
+            "frames_analyzed": len(indices),
+            "face_frames_analyzed": len(probs),
             "frame_fake_probabilities": probs,
-            "note": "Frame-level face detector; not a temporal video model. Scores are indicative, not proof.",
+            "note": "Sampled face-frame analysis only; this is not a temporal video model. Scores are indicative, not proof.",
             "uncertainty_std": float(np.std(probs)),
         }
     finally:
