@@ -119,31 +119,28 @@
     try {
       console.log('=== SCAN PAGE DEBUG INFO ===');
       
-      // Retrieve metadata from sessionStorage
-      const mediaType = sessionStorage.getItem('mediaType');
-      const mediaName = sessionStorage.getItem('mediaName');
-      const mediaSize = sessionStorage.getItem('mediaSize');
+      // IndexedDB is the source of truth; sessionStorage is only a fallback.
+      // It can be cleared when the browser restores a tab or another scan completes.
+      const storedMediaType = sessionStorage.getItem('mediaType') || '';
+      const storedMediaName = sessionStorage.getItem('mediaName') || '';
+      const storedMediaSize = sessionStorage.getItem('mediaSize') || '';
 
-      console.log('mediaName:', mediaName);
-      console.log('mediaType:', mediaType);
-      console.log('mediaSize:', mediaSize);
-
-      // Validate metadata exists
-      if (!mediaType || !mediaName) {
-        throw new Error('Missing metadata in sessionStorage');
-      }
-
-      // Initialize DB and retrieve file
       await initDB();
       const fileData = await getFileFromDB();
-      const file = fileData.file;
+      const file = fileData && fileData.file;
+      if (!file || typeof file.size !== 'number' || file.size <= 0) {
+        throw new Error('Uploaded file is missing or invalid. Return to the home page and select it again.');
+      }
 
-      console.log('✅ File data retrieved successfully');
-      console.log('File object:', {
-        name: file.name,
-        type: file.type,
-        size: file.size
-      });
+      const mediaName = fileData.name || file.name || storedMediaName || 'uploaded-media';
+      const mediaSize = fileData.size || file.size || storedMediaSize || 0;
+      const mediaType = fileData.type || file.type || storedMediaType || '';
+      if (!mediaType) {
+        throw new Error('Could not identify this file type. Please select the media again.');
+      }
+
+      console.log('Recovered upload metadata:', { mediaName, mediaType, mediaSize });
+      console.log('File object:', { name: file.name, type: file.type, size: file.size });
 
       // Step 1: Display preview using object URL
       console.log('Step 1: Creating preview element...');
