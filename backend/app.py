@@ -302,6 +302,9 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
     # Dataset metrics are reported separately from the live prediction.
     # For images, metrics.json contains ResNet50 validation-set evaluation;
     # they do not describe the currently deployed face-only/abstaining path.
+    # ResNet50 validation metrics do not describe DeepShield face-crop predictions.
+    if "DeepShield" in str(out.get("model", "")):
+        met = {"f1": None, "recall": None, "source": None}
     f1_range = met.get("f1")
     recall_range = met.get("recall")
     return {
@@ -393,19 +396,13 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
-            # Do not load the large face-only checkpoint for image uploads.
-            # It is not a whole-image detector and can restart the free Render
-            # instance under memory pressure. Abstain without running it.
-            res = {
-                "label_id": -1,
-                "label": "Inconclusive",
-                "confidence": 0.5,
-                "fake_probability": 0.5,
-                "model": "Whole-image detector unavailable",
-                "input_scope": "whole image",
-                "reason": "A validated whole-image authenticity model is not currently deployed. This upload requires manual review.",
-                "uncertainty_std": 0.0,
-            }
+            # Use the available DeepShield model for face-level image screening.
+            # Its result applies only to detected face crops, not the entire image.
+            res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
+            if res.get("label") == "Real":
+                res["label"] = "Likely authentic face (face-level only)"
+            elif res.get("label") == "AI Generated (Fake)":
+                res["label"] = "Potential AI-generated face (face-level only)"
 
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
