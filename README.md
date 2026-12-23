@@ -224,3 +224,8 @@ The frontend `config.js` is configured to call `https://ai-verify-backend-5fiv.o
 ### Model files
 
 Do not commit large model weights or restricted datasets to GitHub. Store authorized weights in an appropriate private artifact store or persistent service storage, then mount/copy them into `/app/dataset` at runtime. FaceForensics++ and DFDC data must be used under their respective access and redistribution terms.
+
+
+## Vercel full-stack preview
+
+A separate preview branch configures the FastAPI backend as a Vercel Python Function. The preview must pass deployment-size, startup, health, and media-upload tests before production traffic is switched.
