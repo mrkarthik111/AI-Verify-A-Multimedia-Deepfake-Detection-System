@@ -1070,27 +1070,22 @@ def predict_audio_file(path: str, model_path: Optional[str] = None, device: Opti
                 logger.error(f"Inference failed: {e}")
                 raise RuntimeError(f"Inference failed: {e}")
         
-        # **CALIBRATION: Apply sigmoid scaling to push probabilities towards extremes**
-        # This encourages clear separation: REAL → <0.05, FAKE → >0.5
-        # Using sigmoid with moderate slope: 8 * (x - 0.5) pushes middle values outward
-        scaling_factor = 8.0  # Reduced from 12 for more stable calibration
-        p_fake_calibrated = 1.0 / (1.0 + np.exp(-scaling_factor * (p_fake_raw - 0.5)))
-        
-        logger.info(f"✓ MC Dropout complete: p_fake_raw={p_fake_raw:.4f}, p_fake_calibrated={p_fake_calibrated:.4f}, σ={p_std:.4f}")
-        
-        # Classify based on calibrated probability
+        # Do not apply the previous arbitrary sigmoid sharpening: it inflated confidence
+        # without being fitted on a held-out calibration set.
+        p_fake = float(p_fake_raw)
         threshold = 0.5
-        label_id, label = _classify_with_margin(p_fake_calibrated, threshold, p_std)
-        
+        label_id, label = _classify_with_margin(p_fake, threshold, p_std)
         result = {
             "label_id": label_id,
             "label": label,
-            "confidence": max(p_fake_calibrated, 1 - p_fake_calibrated),
-            "fake_probability": p_fake_calibrated,
-            "fake_probability_raw": p_fake_raw,  # Include raw for debugging
+            "confidence": max(p_fake, 1 - p_fake) if label_id >= 0 else 0.5,
+            "fake_probability": p_fake,
+            "fake_probability_raw": p_fake_raw,
+            "decision_threshold": threshold,
+            "decision_band": [0.35, 0.65],
             "uncertainty_std": float(p_std),
-            "uncertainty_interval": [max(0, p_fake_calibrated - p_std), min(1, p_fake_calibrated + p_std)],
-            "note": f"MC Dropout (20 passes), σ={p_std:.4f}, calibrated with sigmoid",
+            "uncertainty_interval": [max(0, p_fake - p_std), min(1, p_fake + p_std)],
+            "note": "Raw classifier probability; Inconclusive within the 0.35–0.65 screening band. This band is not a validated calibration.",
         }
         logger.info(f"✓ Audio inference successful: {label} (p_fake={p_fake_calibrated:.4f})")
         return result
@@ -1117,9 +1112,12 @@ def predict_audio_file(path: str, model_path: Optional[str] = None, device: Opti
 
 
 def _classify_with_margin(p_fake: float, threshold: float, uncertainty_std: float) -> Tuple[int, str]:
-    """Classify with uncertainty margin."""
-    # Disable inconclusive check to see actual predictions
-    return (1, LABELS[1]) if p_fake >= threshold else (0, LABELS[0])
+    """Use a conservative abstention band rather than forcing borderline outputs."""
+    if p_fake >= 0.65:
+        return 1, LABELS[1]
+    if p_fake <= 0.35:
+        return 0, LABELS[0]
+    return -1, "Inconclusive"
 
 
 
