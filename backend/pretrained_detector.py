@@ -17,6 +17,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 import timm
+import onnxruntime as ort
+from transformers import AutoImageProcessor
 from huggingface_hub import hf_hub_download
 from PIL import Image
 from torchvision import transforms
@@ -24,12 +26,32 @@ from torchvision import transforms
 logger = logging.getLogger(__name__)
 
 REPO_ID = "Yashikaysn29/deepshield"
+IMAGE_REPO_ID = "Tamarillo/ai-image-forensics-guard-small"
 _model = None
+_image_session = None
+_image_processor = None
 
 
 def model_is_loaded() -> bool:
-    """Expose whether the lazy-loaded face detector is currently resident."""
-    return _model is not None
+    """Whether the unified whole-image AI detector is loaded."""
+    return _image_session is not None
+
+
+def _load_image_detector():
+    """Load the general whole-image SigLIP2 ONNX classifier on first image request."""
+    global _image_session, _image_processor
+    if _image_session is not None and _image_processor is not None:
+        return _image_processor, _image_session
+    logger.info("Loading whole-image AI forensics model (first request may take time)")
+    processor = AutoImageProcessor.from_pretrained(IMAGE_REPO_ID)
+    model_path = hf_hub_download(repo_id=IMAGE_REPO_ID, filename="onnx/model_fp16.onnx")
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    session = ort.InferenceSession(model_path, sess_options=options, providers=["CPUExecutionProvider"])
+    _image_processor, _image_session = processor, session
+    logger.info("Loaded Tamarillo whole-image AI forensics ONNX model")
+    return _image_processor, _image_session
+
 
 
 _transform = transforms.Compose([
@@ -136,9 +158,33 @@ def _score_image(image: Image.Image) -> dict:
 
 
 def predict_image_bytes(raw: bytes) -> dict:
-    with Image.open(io.BytesIO(raw)) as image:
-        return _score_image(image)
-
+    """Classify the entire image, not a detected face crop."""
+    with Image.open(io.BytesIO(raw)) as source:
+        image = source.convert("RGB")
+    processor, session = _load_image_detector()
+    pixels = processor(images=image, return_tensors="np")["pixel_values"].astype(np.float32)
+    logits = session.run(None, {session.get_inputs()[0].name: pixels})[0][0]
+    scaled = logits / 1.1704
+    probs = np.exp(scaled - np.max(scaled))
+    probs = probs / np.sum(probs)
+    p_ai, p_human = float(probs[0]), float(probs[1])
+    if p_ai >= 0.3936:
+        label_id, label, confidence = 1, "Likely AI-generated", p_ai
+        reason = "Whole-image model found an AI-generation signal. This is screening, not proof."
+    elif p_ai <= 0.05:
+        label_id, label, confidence = 0, "Likely human-created", p_human
+        reason = "Whole-image model found a human-image signal. This does not prove authenticity or lack of editing."
+    else:
+        label_id, label, confidence = -1, "Inconclusive", 0.5
+        reason = "The whole-image model score is inside the conservative review band."
+    return {
+        "label_id": label_id, "label": label, "confidence": confidence,
+        "fake_probability": p_ai, "real_probability": p_human,
+        "decision_threshold": 0.3936, "decision_band": [0.05, 0.3936],
+        "model": "Tamarillo SigLIP2 whole-image AI forensics (ONNX)",
+        "input_scope": "entire image; not face-crop-only", "reason": reason,
+        "uncertainty_std": 0.0,
+    }
 
 def predict_video_bytes(raw: bytes, suffix: str = ".mp4", max_frames: int = 12) -> dict:
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".mp4") as f:
