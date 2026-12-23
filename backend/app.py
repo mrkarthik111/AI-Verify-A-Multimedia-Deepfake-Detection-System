@@ -375,7 +375,7 @@ async def analyze(media: UploadFile = File(...)):
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
             res = predict_pretrained_video_bytes(raw, suffix)
-        elif ctype.startswith("audio/"):
+        elif is_audio:
             # AUDIO DETECTION: Mel-spectrogram + AudioClassifier
             res = _analyze_audio(raw, suffix)
         else:
