@@ -244,26 +244,26 @@
       const recallRange = fmtRange(data.recall_range);
       const deepfakeType = data.deepfake_type || 'Unknown';
       
+      const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+      const details = data.details || {};
+      const reason = details.reason || details.note || '';
+      const modelName = details.model || 'Detection model';
       resultEl.innerHTML = `
-        <h3 style="color: white">Analysis Results:</h3>
-        <p class="${cls}"><strong>${data.result}</strong></p>
-        <p style="margin-top:10px; color:white"><strong>Deepfake Type:</strong> ${deepfakeType}</p>
-        <div style="color:white;<div style="color:#e5e7eb; font-size: 14px; margin-top: 12px; padding: 15px; background: rgba(20,20,20,0.35); border-radius: 10px;">
-  <p><strong>Model Metrics:</strong></p>"
-           <label>✅ Confidence (${confRange})</label>
-  <input type="range" min="0" max="100" value="${(data.confidence || 0)*100}" disabled style="width:100%;">
-
-  <label style="margin-top:10px; display:block;">🎯 F1 Score (${f1Range})</label>
-  <input type="range" min="0" max="100" value="${(data.f1_range ? data.f1_range[1]*100 : 0)}" disabled style="width:100%;">
-
-  <label style="margin-top:10px; display:block;">📈 Recall (${recallRange})</label>
-  <input type="range" min="0" max="100" value="${(data.recall_range ? data.recall_range[1]*100 : 0)}" disabled style="width:100%;">
-</div>
-        <div style="color:#9ca3af; font-size: 14px; margin-top: 15px; padding: 10px; background: rgba(100,100,100,0.1); border-radius: 8px;">
-          <p><strong>File Details:</strong></p>
-          <p>📄 Name: ${mediaName}</p>
-          <p>📊 Type: ${mediaType}</p>
-          <p>💾 Size: ${(mediaSize / 1024).toFixed(2)} KB</p>
+        <h3 style="color:white">Analysis Results</h3>
+        <p class="${cls}"><strong>${escapeHTML(data.result || 'Unknown')}</strong></p>
+        <p style="margin-top:10px;color:white"><strong>Detection category:</strong> ${escapeHTML(deepfakeType)}</p>
+        <div style="color:#e5e7eb;font-size:14px;margin-top:12px;padding:15px;background:rgba(20,20,20,0.35);border-radius:10px;">
+          <p><strong>Model:</strong> ${escapeHTML(modelName)}</p>
+          <p><strong>Confidence:</strong> ${escapeHTML(confRange)}</p>
+          <p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p>
+          <p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p>
+          ${reason ? `<p><strong>Note:</strong> ${escapeHTML(reason)}</p>` : ''}
+        </div>
+        <div style="color:#9ca3af;font-size:14px;margin-top:15px;padding:10px;background:rgba(100,100,100,0.1);border-radius:8px;">
+          <p><strong>File Details</strong></p>
+          <p>File: ${escapeHTML(mediaName)}</p>
+          <p>Type: ${escapeHTML(mediaType)}</p>
+          <p>Size: ${(Number(mediaSize || 0) / 1024).toFixed(2)} KB</p>
         </div>
       `;
       
