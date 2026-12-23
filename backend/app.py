@@ -331,7 +331,8 @@ def health():
         "image_scope": "up to five detected face crops; not a general whole-image detector",
         "video_temporal_model_loaded": VIDEO_MODEL is not None,
         "video_method": "sampled-frame face scoring; not a full-scene synthetic-video detector",
-        "audio_model_loaded": AUDIO_MODEL is not None,
+        "audio_model_loaded": False,
+        "audio_model_available": AUDIO_MODEL is not None,
         "missing_models": [
             name for name, present in (
                 ("video_cnn_lstm.pt (optional temporal model)", VIDEO_MODEL is not None),
