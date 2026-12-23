@@ -217,15 +217,9 @@ The static frontend is deployed from the repository root. Keep `index.html`, `sc
 
 ### Backend (Render)
 
-A Render Blueprint is provided in `render.yaml`; it builds the FastAPI backend from the root `Dockerfile` and uses `/health` as the health check. The Starter plan is specified because the PyTorch/OpenCV stack is memory-intensive; the free web-service tier is not a reliable target for this backend.
+A Render Blueprint is provided in `render.yaml`; it builds the FastAPI backend from the root `Dockerfile`, uses `/health` as the health check, and currently targets Render's free web-service plan. Free instances may sleep when idle and have limited memory/CPU, so large PyTorch inference workloads may be slow or may restart.
 
-After the Render service is deployed, set the backend's public HTTPS URL in the root `config.js`:
-
-```js
-window.AI_VERIFY_API_BASE_URL = "https://YOUR-BACKEND.onrender.com";
-```
-
-Commit the change so Vercel republishes the frontend. Then check `https://YOUR-BACKEND.onrender.com/health`. The API can serve audio only when the included audio weights load; image and video frame detection require the separately trained `dataset/media_detector.pt`, and temporal video detection additionally requires `dataset/video_cnn_lstm.pt`. Do not advertise those model paths as active until the weights are trained, installed, and validated.
+The frontend `config.js` is configured to call `https://ai-verify-backend-5fiv.onrender.com`. Check `https://ai-verify-backend-5fiv.onrender.com/health` after the backend finishes deploying. The API can serve audio only when the included audio weights load; image and video frame detection require the separately trained `dataset/media_detector.pt`, and temporal video detection additionally requires `dataset/video_cnn_lstm.pt`. Do not advertise those model paths as active until the weights are trained, installed, and validated.
 
 ### Model files
 
