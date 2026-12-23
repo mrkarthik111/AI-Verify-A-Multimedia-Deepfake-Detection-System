@@ -289,7 +289,7 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
     c0, c1 = _confidence_range(out)
     met = _metrics_ranges_for_media(media_kind)
     # DeepShield frame scores have no validated project-specific video benchmark.
-    if media_kind == "video" and "DeepShield" in str(out.get("model", "")):
+    if media_kind in {"image", "video"} and "DeepShield" in str(out.get("model", "")):
         met = {"f1": None, "recall": None, "source": None}
     f1_range = met.get("f1")
     recall_range = met.get("recall")
@@ -377,6 +377,24 @@ async def analyze(media: UploadFile = File(...)):
         if is_image:
             # DeepShield is face-image trained; non-face images return Inconclusive.
             res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
+            # This checkpoint is trained on face crops, not general AI-image detection.
+            # Never call the whole image Real from a low face-manipulation score.
+            if res.get("label") == "Real":
+                res["label_id"] = -1
+                res["label"] = "Inconclusive"
+                res["confidence"] = 0.5
+                res["reason"] = (
+                    "No strong face-manipulation signal was found. This face-focused model "
+                    "cannot establish that the whole image is authentic or not AI-generated."
+                )
+            elif res.get("label") == "AI Generated (Fake)":
+                res["label"] = "Potential manipulated face"
+                res["label_id"] = -1
+                res["confidence"] = 0.5
+                res["reason"] = (
+                    "A possible face-manipulation signal was found, but this model cannot "
+                    "determine whether the entire image was AI-generated."
+                )
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
