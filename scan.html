@@ -40,6 +40,7 @@
         <button class="btn" id="analyzebtn" onclick="window.location.href='index.html'">Scan New Media</button>
         
         <!-- JAVASCRIPT: Detection logic and result handling -->
+       <script src="config.js"></script>
        <script type="module">
         import TuberCursor from "https://cdn.jsdelivr.net/npm/threejs-components@0.0.19/build/cursors/tubes1.min.js"
 
@@ -52,6 +53,7 @@
           }
         }
     })
+  const API_BASE_URL = (window.AI_VERIFY_API_BASE_URL || "").replace(/\/$/, "");
   const preview = document.getElementById('preview');
   const resultEl = document.getElementById('results');
 
@@ -210,7 +212,8 @@
       const formData = new FormData();
       formData.append('media', file);
 
-      const response = await fetch('http://localhost:3000/analyze', {
+      if (!API_BASE_URL) throw new Error('Backend URL is not configured yet. Set AI_VERIFY_API_BASE_URL in config.js after deploying the backend.');
+      const response = await fetch(`${API_BASE_URL}/analyze`, {
         method: 'POST',
         body: formData
       });
@@ -285,9 +288,9 @@
       } else if (error.message.includes('Missing metadata')) {
         errorMessage = 'Missing file metadata. Please go back and upload a file again.';
       } else if (error.message.includes('Server error')) {
-        errorMessage = 'Backend error. Make sure the server is running on http://localhost:3000';
+        errorMessage = 'Backend error. Check the AI Verify backend logs and model availability.';
       } else if (error.message.includes('Failed to fetch')) {
-        errorMessage = 'Cannot connect to backend. Make sure the server is running on http://localhost:3000';
+        errorMessage = 'Cannot connect to the AI Verify backend. Check its deployment URL and availability.';
       }
       
       resultEl.innerHTML = `
