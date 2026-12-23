@@ -381,20 +381,24 @@ async def analyze(media: UploadFile = File(...)):
         if is_image:
             # DeepShield is face-image trained; non-face images return Inconclusive.
             res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
-            # Report the face-model output with explicit scope. It is not a verdict
-            # about the full scene or whether a non-face image is AI-generated.
-            if res.get("label") == "Real":
-                res["label"] = "Likely authentic face (face-level only)"
-                res["reason"] = (
-                    "The detected face scored as likely authentic. This face-focused model "
-                    "cannot establish that the whole image is authentic or not AI-generated."
-                )
-            elif res.get("label") == "AI Generated (Fake)":
-                res["label"] = "Potential manipulated face"
-                res["reason"] = (
-                    "A face-manipulation signal was detected. This model cannot determine "
-                    "whether the entire image was AI-generated."
-                )
+            # This face-crop checkpoint is not validated for general AI-image
+            # detection. Preserve its raw score for diagnostics, but abstain from
+            # an authenticity verdict to avoid false positives/negatives.
+            raw_face_label = res.get("label", "Unknown")
+            raw_face_probability = float(res.get("fake_probability", 0.5))
+            res["raw_face_screening"] = {
+                "model_label": raw_face_label,
+                "model_fake_probability": raw_face_probability,
+                "scope": "detected face crop only; not validated for general AI-image detection",
+            }
+            res["label_id"] = -1
+            res["label"] = "Inconclusive"
+            res["confidence"] = 0.5
+            res["reason"] = (
+                "The available model only screens face crops and failed to distinguish "
+                "the supplied real and AI-generated test examples reliably. No whole-image "
+                "authenticity verdict is provided."
+            )
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
