@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 
 REPO_ID = "Yashikaysn29/deepshield"
 _model = None
+
+
+def model_is_loaded() -> bool:
+    """Expose whether the lazy-loaded face detector is currently resident."""
+    return _model is not None
+
+
 _transform = transforms.Compose([
     transforms.Resize((224, 224)),
     transforms.ToTensor(),
