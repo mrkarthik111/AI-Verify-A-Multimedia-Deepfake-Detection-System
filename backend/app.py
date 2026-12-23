@@ -389,20 +389,14 @@ async def analyze(media: UploadFile = File(...)):
                 "screening_scope": "largest detected face only; not whole-image authenticity",
                 "note": "DeepShield only screens the largest detected face. A face-level score cannot establish whether the complete image is real or AI-generated.",
             }
-            if res.get("label") == "Real":
-                res.update({
-                    "label_id": -1,
-                    "label": "Inconclusive",
-                    "confidence": 0.5,
-                    "reason": "No strong manipulation signal was found in the detected face. This does not establish that the complete image is authentic.",
-                })
-            elif res.get("label") == "AI Generated (Fake)":
-                res.update({
-                    "label_id": -1,
-                    "label": "Potential manipulated face",
-                    "confidence": 0.5,
-                    "reason": "A possible manipulation signal was found in the detected face, but this model cannot classify the complete image.",
-                })
+            # Preserve the model's actual face-level classification and probability.
+            # Do not force all low-score samples into the same Inconclusive/0.5 output.
+            # The scope warning remains explicit: this is not a whole-image verdict.
+            res["face_screening_label"] = raw_screen.get("label", "Unknown")
+            res["reason"] = (
+                "This result describes the detected face only. It is not a verified "
+                "classification of the complete image."
+            )
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
