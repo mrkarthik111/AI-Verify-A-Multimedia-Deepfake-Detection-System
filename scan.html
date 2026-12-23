@@ -237,7 +237,9 @@
         if (!Array.isArray(r) || r.length !== 2) return 'N/A';
         return `${toPct(r[0])}–${toPct(r[1])}`;
       };
-      const confRange = fmtRange(data.confidence_range || [data.confidence, data.confidence]);
+      // Abstaining results must not be shown as a 50% confidence prediction.
+      const isInconclusive = resultText.includes('inconclusive') || resultText.includes('needs review');
+      const confRange = isInconclusive ? 'Not available (insufficient validated evidence)' : fmtRange(data.confidence_range || [data.confidence, data.confidence]);
       const f1Range = fmtRange(data.f1_range);
       const recallRange = fmtRange(data.recall_range);
       const deepfakeType = data.deepfake_type || 'Unknown';
@@ -252,7 +254,7 @@
         <p style="margin-top:10px;color:white"><strong>Detection category:</strong> ${escapeHTML(deepfakeType)}</p>
         <div style="color:#e5e7eb;font-size:14px;margin-top:12px;padding:15px;background:rgba(20,20,20,0.35);border-radius:10px;">
           <p><strong>Model:</strong> ${escapeHTML(modelName)}</p>
-          <p><strong>Decision score:</strong> ${escapeHTML(confRange)} <span>(not independently calibrated)</span></p>
+          <p><strong>${isInconclusive ? "Confidence" : "Decision score"}:</strong> ${escapeHTML(confRange)} ${isInconclusive ? "" : "<span>(not independently calibrated)</span>"}</p>
           ${data.f1_range && data.recall_range ? `<p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p><p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p>` : '<p>Validated F1/recall metrics are not available for this model.</p>'}
           ${details.frame_score_std !== undefined ? `<p><strong>Frame score variation:</strong> ${(Number(details.frame_score_std) * 100).toFixed(1)}%</p>` : ''}
           ${reason ? `<p><strong>Note:</strong> ${escapeHTML(reason)}</p>` : ''}
