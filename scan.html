@@ -248,12 +248,15 @@
       const details = data.details || {};
       const reason = details.reason || details.note || '';
       const modelName = details.model || 'Detection model';
+      const faceScreening = details.raw_face_screening || null;
+      const faceScreeningText = faceScreening ? String(faceScreening.model_label || 'Unknown') + ' (' + (Number(faceScreening.model_fake_probability ?? 0.5) * 100).toFixed(1) + '% model fake score)' : '';
       resultEl.innerHTML = `
         <h3 style="color:white">Analysis Results</h3>
         <p class="${cls}"><strong>${escapeHTML(data.result || 'Unknown')}</strong></p>
         <p style="margin-top:10px;color:white"><strong>Detection category:</strong> ${escapeHTML(deepfakeType)}</p>
         <div style="color:#e5e7eb;font-size:14px;margin-top:12px;padding:15px;background:rgba(20,20,20,0.35);border-radius:10px;">
           <p><strong>Model:</strong> ${escapeHTML(modelName)}</p>
+          ${faceScreening ? '<p><strong>Face-crop model signal (diagnostic only):</strong> ' + escapeHTML(faceScreeningText) + '</p><p>This signal evaluates the detected face only. It is not a whole-image Real/AI verdict.</p>' : ''}
           <p><strong>${isInconclusive ? "Confidence" : "Decision score"}:</strong> ${escapeHTML(confRange)} ${isInconclusive ? "" : "<span>(not independently calibrated)</span>"}</p>
           ${data.f1_range && data.recall_range ? `<p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p><p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p>` : '<p>Validated F1/recall metrics are not available for this model.</p>'}
           ${details.frame_score_std !== undefined ? `<p><strong>Frame score variation:</strong> ${(Number(details.frame_score_std) * 100).toFixed(1)}%</p>` : ''}
