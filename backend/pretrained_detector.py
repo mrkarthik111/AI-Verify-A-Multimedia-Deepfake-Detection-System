@@ -182,46 +182,6 @@ def _decision(p_fake: float):
     return -1, "Inconclusive"
 
 
-@torch.inference_mode()
-def _score_image(image: Image.Image) -> dict:
-    model = _load_model()
-    crop = _face_crop(image)
-    if crop is None:
-        return {
-            "label_id": -1,
-            "label": "Inconclusive",
-            "confidence": 0.5,
-            "fake_probability": 0.5,
-            "real_probability": 0.5,
-            "decision_threshold": 0.5,
-            "model": "DeepShield EfficientNet-B4",
-            "input_scope": "unsupported: no detectable face",
-            "reason": "This checkpoint is trained for face images. No face was detected, so it cannot reliably assess this image.",
-            "uncertainty_std": 0.0,
-        }
-    x = _transform(crop).unsqueeze(0)
-    p_real = float(model(x).reshape(-1)[0].item())
-    p_fake = 1.0 - p_real
-    label_id, label = _decision(p_fake)
-    return {
-        "label_id": label_id,
-        "label": label,
-        "confidence": max(p_real, p_fake) if label_id >= 0 else 0.5,
-        "fake_probability": p_fake,
-        "real_probability": p_real,
-        "decision_threshold": 0.5,
-        "decision_band": [0.35, 0.65],
-        "model": "DeepShield EfficientNet-B4",
-        "input_scope": "largest detected face",
-        "uncertainty_std": 0.0,
-    }
-
-
-def predict_image_bytes(raw: bytes) -> dict:
-    """Run lightweight legacy face screening; never claim whole-image authenticity."""
-    with Image.open(io.BytesIO(raw)) as image:
-        return _score_image(image)
-
 def predict_video_bytes(raw: bytes, suffix: str = ".mp4", max_frames: int = 12) -> dict:
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".mp4") as f:
         f.write(raw)
@@ -243,7 +203,7 @@ def predict_video_bytes(raw: bytes, suffix: str = ".mp4", max_frames: int = 12) 
                 continue
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             result = _score_image(Image.fromarray(rgb))
-            if result.get("input_scope") == "largest detected face":
+            if result.get("input_scope") == "detected face crops (up to five)":
                 probs.append(float(result["fake_probability"]))
         cap.release()
         if len(probs) < 3:
