@@ -299,16 +299,9 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
     # Keep response format stable for the frontend.
     c0, c1 = _confidence_range(out)
     met = _metrics_ranges_for_media(media_kind)
-    # Abstained whole-image results must not display unrelated dataset metrics.
-    model_name = str(out.get("model", ""))
-    if media_kind == "image" and (
-        "Whole-image detector unavailable" in model_name
-        or str(out.get("label", "")).lower() in {"inconclusive", "needs review"}
-    ):
-        met = {"f1": None, "recall": None, "source": None}
-    # DeepShield face-crop scores have no validated project-specific benchmark.
-    elif media_kind in {"image", "video"} and "DeepShield" in model_name:
-        met = {"f1": None, "recall": None, "source": None}
+    # Dataset metrics are reported separately from the live prediction.
+    # For images, metrics.json contains ResNet50 validation-set evaluation;
+    # they do not describe the currently deployed face-only/abstaining path.
     f1_range = met.get("f1")
     recall_range = met.get("recall")
     return {
@@ -321,6 +314,11 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
         "f1_range": [round(float(f1_range[0]), 4), round(float(f1_range[1]), 4)] if f1_range else None,
         "recall_range": [round(float(recall_range[0]), 4), round(float(recall_range[1]), 4)] if recall_range else None,
         "metrics_source": met.get("source"),
+        "metrics_scope": (
+            "ResNet50 validation-set evaluation; separate from this live prediction"
+            if media_kind == "image" and met.get("source") == "metrics.json"
+            else ("Dataset validation metrics; separate from this live prediction" if met.get("source") else None)
+        ),
         "deepfake_type": _deepfake_type(media_kind, filename, out),
         "hash_sha256": h,
         "cached": False,
