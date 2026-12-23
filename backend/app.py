@@ -16,14 +16,18 @@ from fastapi.responses import JSONResponse
 
 # CORE DETECTION MODULES (imported from core.py)
 from core import (
-    build_inference_pack,          # IMAGE DETECTION: ResNet50 with MC Dropout
-    load_audio_model,              # AUDIO DETECTION: AudioClassifier module
-    load_video_model,              # VIDEO DETECTION: CNN-LSTM module
-    predict_audio_file,            # FUNCTION: Audio classification inference
-    predict_image_bytes,           # FUNCTION: Image classification inference
-    predict_video_file,            # FUNCTION: Frame-based video detection (ResNet)
-    predict_video_with_cnnlstm,    # FUNCTION: Temporal video detection (CNN-LSTM)
-    provenance_hash,               # FUNCTION: Integrity checking and hashing
+    build_inference_pack,
+    load_audio_model,
+    load_video_model,
+    predict_audio_file,
+    predict_image_bytes as predict_legacy_image_bytes,
+    predict_video_file,
+    predict_video_with_cnnlstm,
+    provenance_hash,
+)
+from pretrained_detector import (
+    predict_image_bytes as predict_pretrained_image_bytes,
+    predict_video_bytes as predict_pretrained_video_bytes,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -304,16 +308,17 @@ def health():
     return {
         "ok": PACK is not None or AUDIO_MODEL is not None,
         "image_model_loaded": PACK is not None,
+        "image_model": "DeepShield EfficientNet-B4 (loads on first image/video request)",
         "video_temporal_model_loaded": VIDEO_MODEL is not None,
+        "video_method": "sampled-frame face scoring; no temporal model",
         "audio_model_loaded": AUDIO_MODEL is not None,
         "missing_models": [
             name for name, present in (
-                ("media_detector.pt", PACK is not None),
-                ("video_cnn_lstm.pt", VIDEO_MODEL is not None),
+                ("video_cnn_lstm.pt (optional temporal model)", VIDEO_MODEL is not None),
                 ("audio_classifier.pt", AUDIO_MODEL is not None),
             ) if not present
         ],
-        "version": "3.0.0",
+        "version": "3.1.0",
     }
 
 
@@ -357,21 +362,12 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if ctype.startswith("image/"):
-            if PACK is None:
-                return JSONResponse({
-                    "result": "Image model unavailable",
-                    "error": "dataset/media_detector.pt is missing or could not be loaded. Train and add the image model weights."
-                }, status_code=503)
-            # IMAGE DETECTION: trained ResNet50 inference
-            res = predict_image_bytes(PACK, raw)
+            # Pretrained DeepShield EfficientNet-B4; weights are fetched on first use.
+            res = predict_pretrained_image_bytes(raw)
         elif is_video:
-            if PACK is None:
-                return JSONResponse({
-                    "result": "Video frame model unavailable",
-                    "error": "dataset/media_detector.pt is missing or could not be loaded. Train and add the image model weights."
-                }, status_code=503)
-            # VIDEO DETECTION: frame-based analysis; CNN-LSTM is optional
-            res = _analyze_video(raw, suffix)
+            # Sampled-frame face analysis using the same pretrained detector.
+            # This is not a temporal CNN-LSTM model.
+            res = predict_pretrained_video_bytes(raw, suffix)
         elif ctype.startswith("audio/"):
             # AUDIO DETECTION: Mel-spectrogram + AudioClassifier
             res = _analyze_audio(raw, suffix)
@@ -383,7 +379,7 @@ async def analyze(media: UploadFile = File(...)):
 
     if "fake_probability" in res:
         p_fake = float(res.get("fake_probability", 0.0))
-        threshold = float(res.get("decision_threshold", PACK.threshold))
+        threshold = float(res.get("decision_threshold", PACK.threshold if PACK else 0.5))
         logger.info(f"p_fake={p_fake:.4f} threshold={threshold:.4f}")
 
     payload = _payload(res, h, media_kind, media.filename or "")
