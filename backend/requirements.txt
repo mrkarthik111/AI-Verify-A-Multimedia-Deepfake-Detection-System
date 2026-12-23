@@ -10,3 +10,5 @@ torchvision
 librosa
 soundfile
 noisereduce
+timm
+huggingface_hub
