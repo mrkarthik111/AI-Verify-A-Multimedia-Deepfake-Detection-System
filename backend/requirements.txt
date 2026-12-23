@@ -1,12 +1,13 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
 fastapi
 uvicorn
 python-multipart
-numpy
+numpy==1.26.4
 pillow
 opencv-python-headless==4.10.0.84
 scikit-learn
-torch
-torchvision
+torch==2.5.1+cpu
+torchvision==0.20.1+cpu
 librosa
 soundfile
 noisereduce
