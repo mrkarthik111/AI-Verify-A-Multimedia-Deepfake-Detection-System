@@ -143,6 +143,12 @@ def _metrics_ranges_for_media(media_kind: str) -> dict:
 def _deepfake_type(media_kind: str, filename: str, out: dict) -> str:
     # Heuristic classification based on media kind and label.
     label = (out.get("label") or "").lower()
+    if media_kind == "image" and "DeepShield" in str(out.get("model", "")):
+        if "potential" in label:
+            return "Potential face manipulation (face-level screening)"
+        if "likely real" in label:
+            return "No strong face manipulation signal (not whole-image verification)"
+        return "Face screening inconclusive"
     if "inconclusive" in label or "unsupported" in label or "failed" in label or "error" in label or "potential" in label:
         return "Needs review"
     if media_kind == "video":
@@ -320,7 +326,7 @@ def health():
         "ok": AUDIO_MODEL is not None or PACK is not None or pretrained_image_model_is_loaded(),
         "image_model_loaded": pretrained_image_model_is_loaded() or PACK is not None,
         "image_model": "DeepShield EfficientNet-B4 face-crop screening (lazy-loaded)",
-        "image_scope": "face crops only; not a general whole-image detector",
+        "image_scope": "up to five detected face crops; not a general whole-image detector",
         "video_temporal_model_loaded": VIDEO_MODEL is not None,
         "video_method": "sampled-frame face scoring; not a full-scene synthetic-video detector",
         "audio_model_loaded": AUDIO_MODEL is not None,
