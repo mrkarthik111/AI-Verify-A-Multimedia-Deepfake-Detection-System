@@ -147,6 +147,8 @@ def _deepfake_type(media_kind: str, filename: str, out: dict) -> str:
         return "Needs review"
     if media_kind == "video":
         return "Face-level analysis only; cannot verify whole-video AI generation"
+    if media_kind == "image" and "face-level" in label:
+        return "Face-level screening only"
     is_fake = "ai" in label or "fake" in label
     if not is_fake:
         return "Not AI (Real)"
@@ -379,23 +381,19 @@ async def analyze(media: UploadFile = File(...)):
         if is_image:
             # DeepShield is face-image trained; non-face images return Inconclusive.
             res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
-            # This checkpoint is trained on face crops, not general AI-image detection.
-            # Never call the whole image Real from a low face-manipulation score.
+            # Report the face-model output with explicit scope. It is not a verdict
+            # about the full scene or whether a non-face image is AI-generated.
             if res.get("label") == "Real":
-                res["label_id"] = -1
-                res["label"] = "Inconclusive"
-                res["confidence"] = 0.5
+                res["label"] = "Likely authentic face (face-level only)"
                 res["reason"] = (
-                    "No strong face-manipulation signal was found. This face-focused model "
+                    "The detected face scored as likely authentic. This face-focused model "
                     "cannot establish that the whole image is authentic or not AI-generated."
                 )
             elif res.get("label") == "AI Generated (Fake)":
                 res["label"] = "Potential manipulated face"
-                res["label_id"] = -1
-                res["confidence"] = 0.5
                 res["reason"] = (
-                    "A possible face-manipulation signal was found, but this model cannot "
-                    "determine whether the entire image was AI-generated."
+                    "A face-manipulation signal was detected. This model cannot determine "
+                    "whether the entire image was AI-generated."
                 )
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
