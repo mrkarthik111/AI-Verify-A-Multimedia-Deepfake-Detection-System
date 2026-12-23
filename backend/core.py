@@ -1087,7 +1087,7 @@ def predict_audio_file(path: str, model_path: Optional[str] = None, device: Opti
             "uncertainty_interval": [max(0, p_fake - p_std), min(1, p_fake + p_std)],
             "note": "Raw classifier probability; Inconclusive within the 0.35–0.65 screening band. This band is not a validated calibration.",
         }
-        logger.info(f"✓ Audio inference successful: {label} (p_fake={p_fake_calibrated:.4f})")
+        logger.info(f"✓ Audio inference successful: {label} (p_fake={p_fake:.4f})")
         return result
         
     except RuntimeError as e:
