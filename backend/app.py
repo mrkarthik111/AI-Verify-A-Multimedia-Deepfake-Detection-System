@@ -141,6 +141,8 @@ def _metrics_ranges_for_media(media_kind: str) -> dict:
 def _deepfake_type(media_kind: str, filename: str, out: dict) -> str:
     # Heuristic classification based on media kind and label.
     label = (out.get("label") or "").lower()
+    if "inconclusive" in label or "unsupported" in label or "failed" in label or "error" in label:
+        return "Needs review"
     is_fake = "ai" in label or "fake" in label
     if not is_fake:
         return "Not AI (Real)"
@@ -345,12 +347,17 @@ async def analyze(media: UploadFile = File(...)):
     # 3) Detect media type (image/video/audio)
     ctype = (media.content_type or "").lower()
     suffix = Path(media.filename or "").suffix.lower()
-    is_video = ctype.startswith("video/") or suffix in {".mp4", ".mov", ".avi", ".mkv", ".webm"}
-    media_kind = "video" if is_video else ("image" if ctype.startswith("image/") else ("audio" if ctype.startswith("audio/") else "other"))
+    image_suffixes = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+    video_suffixes = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
+    audio_suffixes = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
+    is_image = ctype.startswith("image/") or suffix in image_suffixes
+    is_video = ctype.startswith("video/") or suffix in video_suffixes
+    is_audio = ctype.startswith("audio/") or suffix in audio_suffixes
+    media_kind = "video" if is_video else ("image" if is_image else ("audio" if is_audio else "other"))
 
     # 4) Generate file hash for caching
     h = provenance_hash(raw)
-    key = f"{PACK_MTIME}:{VIDEO_MTIME}:{h}"
+    key = f"{media_kind}:{PACK_MTIME}:{VIDEO_MTIME}:{h}"
     now = time.time()
 
     # 5) Return cached result if we already analyzed same file with same model version.
@@ -361,8 +368,8 @@ async def analyze(media: UploadFile = File(...)):
 
     try:
         # 6) Route to the correct detection pipeline by MIME type.
-        if ctype.startswith("image/"):
-            # Pretrained DeepShield EfficientNet-B4; weights are fetched on first use.
+        if is_image:
+            # DeepShield is face-image trained; non-face images return Inconclusive.
             res = predict_pretrained_image_bytes(raw)
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
