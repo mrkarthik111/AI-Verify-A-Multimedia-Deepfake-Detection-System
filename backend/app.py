@@ -299,8 +299,15 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
     # Keep response format stable for the frontend.
     c0, c1 = _confidence_range(out)
     met = _metrics_ranges_for_media(media_kind)
-    # DeepShield frame scores have no validated project-specific video benchmark.
-    if media_kind in {"image", "video"} and "DeepShield" in str(out.get("model", "")):
+    # Abstained whole-image results must not display unrelated dataset metrics.
+    model_name = str(out.get("model", ""))
+    if media_kind == "image" and (
+        "Whole-image detector unavailable" in model_name
+        or str(out.get("label", "")).lower() in {"inconclusive", "needs review"}
+    ):
+        met = {"f1": None, "recall": None, "source": None}
+    # DeepShield face-crop scores have no validated project-specific benchmark.
+    elif media_kind in {"image", "video"} and "DeepShield" in model_name:
         met = {"f1": None, "recall": None, "source": None}
     f1_range = met.get("f1")
     recall_range = met.get("recall")
