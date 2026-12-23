@@ -388,24 +388,19 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
-            # Multi-face screening. DeepShield is trained on face images, so
-            # expose a face-level result and never label the whole image as real/fake.
-            raw_screen = await run_in_threadpool(predict_pretrained_image_bytes, raw)
+            # Do not load the large face-only checkpoint for image uploads.
+            # It is not a whole-image detector and can restart the free Render
+            # instance under memory pressure. Abstain without running it.
             res = {
-                **raw_screen,
-                "screening_scope": "detected face crops only; not whole-image authenticity",
-                "face_screening_label": raw_screen.get("label", "Unknown"),
-                "note": "Scores aggregate up to five detected faces. They do not establish whether the complete image is authentic or AI-generated.",
+                "label_id": -1,
+                "label": "Inconclusive",
+                "confidence": 0.5,
+                "fake_probability": 0.5,
+                "model": "Whole-image detector unavailable",
+                "input_scope": "whole image",
+                "reason": "A validated whole-image authenticity model is not currently deployed. This upload requires manual review.",
+                "uncertainty_std": 0.0,
             }
-            if raw_screen.get("label") == "Real":
-                res["label"] = "Face screening: likely real"
-                res["reason"] = "No strong manipulation signal was found in the detected faces. This is not proof that the complete image is authentic."
-            elif raw_screen.get("label") == "AI Generated (Fake)":
-                res["label"] = "Face screening: potential manipulation"
-                res["reason"] = "A manipulation signal was found in one or more detected faces. This does not classify the complete image."
-            else:
-                res["label"] = "Inconclusive"
-                res["reason"] = raw_screen.get("reason", "The face screening score is inconclusive.")
 
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
