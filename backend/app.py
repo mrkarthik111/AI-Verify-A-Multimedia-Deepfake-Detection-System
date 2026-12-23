@@ -13,6 +13,7 @@ from typing import Dict, Tuple
 from fastapi import FastAPI, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 # CORE DETECTION MODULES (imported from core.py)
 from core import (
@@ -375,11 +376,11 @@ async def analyze(media: UploadFile = File(...)):
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
             # DeepShield is face-image trained; non-face images return Inconclusive.
-            res = predict_pretrained_image_bytes(raw)
+            res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
-            res = predict_pretrained_video_bytes(raw, suffix)
+            res = await run_in_threadpool(predict_pretrained_video_bytes, raw, suffix)
             # A face classifier cannot prove that an entire video is real.
             # Abstain rather than presenting a low face-fake score as a real video.
             if res.get("label") == "Real":
@@ -403,7 +404,7 @@ async def analyze(media: UploadFile = File(...)):
             res["uncertainty_std"] = 0.0
         elif is_audio:
             # AUDIO DETECTION: Mel-spectrogram + AudioClassifier
-            res = _analyze_audio(raw, suffix)
+            res = await run_in_threadpool(_analyze_audio, raw, suffix)
         else:
             return JSONResponse({"result": "Unsupported media type", "error": ctype}, status_code=415)
     except Exception as e:
