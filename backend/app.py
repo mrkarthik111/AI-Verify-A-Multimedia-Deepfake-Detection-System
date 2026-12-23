@@ -29,6 +29,7 @@ from core import (
 from pretrained_detector import (
     predict_image_bytes as predict_pretrained_image_bytes,
     predict_video_bytes as predict_pretrained_video_bytes,
+    model_is_loaded as pretrained_image_model_is_loaded,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -314,11 +315,12 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
 def health():
     # Small health endpoint so we can quickly check server status.
     return {
-        "ok": PACK is not None or AUDIO_MODEL is not None,
-        "image_model_loaded": PACK is not None,
-        "image_model": "DeepShield EfficientNet-B4 (loads on first image/video request)",
+        "ok": AUDIO_MODEL is not None or PACK is not None or pretrained_image_model_is_loaded(),
+        "image_model_loaded": pretrained_image_model_is_loaded() or PACK is not None,
+        "image_model": "DeepShield EfficientNet-B4 face-crop detector (lazy-loaded); not a general full-scene detector",
+        "image_scope": "human-face manipulation screening only; non-face and uncertain inputs require review",
         "video_temporal_model_loaded": VIDEO_MODEL is not None,
-        "video_method": "sampled-frame face scoring; no temporal model",
+        "video_method": "sampled-frame face scoring; not a full-scene synthetic-video detector",
         "audio_model_loaded": AUDIO_MODEL is not None,
         "missing_models": [
             name for name, present in (
