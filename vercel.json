@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["bom1"],
   "functions": {
-    "backend/app.py": {
+    "app.py": {
       "maxDuration": 300,
       "includeFiles": "dataset/**"
     }
