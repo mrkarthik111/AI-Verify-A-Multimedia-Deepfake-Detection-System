@@ -258,7 +258,7 @@
           <p><strong>Model:</strong> ${escapeHTML(modelName)}</p>
           ${faceScreening ? '<p><strong>Face-crop model signal (diagnostic only):</strong> ' + escapeHTML(faceScreeningText) + '</p><p>This signal evaluates the detected face only. It is not a whole-image Real/AI verdict.</p>' : ''}
           <p><strong>${isInconclusive ? "Confidence" : "Decision score"}:</strong> ${escapeHTML(confRange)} ${isInconclusive ? "" : "<span>(not independently calibrated)</span>"}</p>
-          ${data.f1_range && data.recall_range ? `<p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p><p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p>` : '<p>Validated F1/recall metrics are not available for this model.</p>'}
+          ${data.f1_range && data.recall_range ? `<div style="margin-top:14px;padding:12px;border:1px solid rgba(167,139,250,0.35);border-radius:8px;background:rgba(167,139,250,0.08);"><p><strong>Model evaluation metrics (validation dataset)</strong></p><p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p><p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p><p style="font-size:12px;color:#c4b5fd;">${escapeHTML(data.metrics_scope || data.metrics_source || 'Dataset evaluation only')} — these are not this upload's prediction confidence.</p></div>` : '<p>Dataset evaluation metrics are not available for this media type.</p>'}
           ${details.frame_score_std !== undefined ? `<p><strong>Frame score variation:</strong> ${(Number(details.frame_score_std) * 100).toFixed(1)}%</p>` : ''}
           ${reason ? `<p><strong>Note:</strong> ${escapeHTML(reason)}</p>` : ''}
         </div>
