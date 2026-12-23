@@ -382,13 +382,27 @@ async def analyze(media: UploadFile = File(...)):
             # Stable fallback: run lightweight face screening, but abstain on
             # whole-image authenticity because this model is not validated for all image types.
             raw_screen = await run_in_threadpool(predict_pretrained_image_bytes, raw)
-            # Report the model's actual face-crop screening prediction, but make
-            # its limited scope explicit; it is not a whole-image authenticity verdict.
+            # DeepShield is a face-crop model, not a whole-image authenticity detector.
+            # Never promote a low face-fake score into a whole-image "Real" verdict.
             res = {
                 **raw_screen,
                 "screening_scope": "largest detected face only; not whole-image authenticity",
-                "note": "This is a face-level screening prediction from DeepShield, not proof that the entire image is real or AI-generated.",
+                "note": "DeepShield only screens the largest detected face. A face-level score cannot establish whether the complete image is real or AI-generated.",
             }
+            if res.get("label") == "Real":
+                res.update({
+                    "label_id": -1,
+                    "label": "Inconclusive",
+                    "confidence": 0.5,
+                    "reason": "No strong manipulation signal was found in the detected face. This does not establish that the complete image is authentic.",
+                })
+            elif res.get("label") == "AI Generated (Fake)":
+                res.update({
+                    "label_id": -1,
+                    "label": "Potential manipulated face",
+                    "confidence": 0.5,
+                    "reason": "A possible manipulation signal was found in the detected face, but this model cannot classify the complete image.",
+                })
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
