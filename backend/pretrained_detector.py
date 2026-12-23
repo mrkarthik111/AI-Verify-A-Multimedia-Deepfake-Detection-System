@@ -74,20 +74,103 @@ def _load_model():
     return _model
 
 
-def _face_crop(image: Image.Image):
-    """Return the largest detected face crop; this checkpoint is face-image specific."""
+def _face_crops(image: Image.Image, max_faces: int = 5):
+    """Detect several usable faces, not just the largest one."""
     rgb = np.asarray(image.convert("RGB"))
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+
+    # Haar detection is less reliable on small uploads; upscale modestly.
+    scale = min(2.0, max(1.0, 640.0 / max(gray.shape)))
+    if scale > 1.0:
+        gray_detect = cv2.resize(
+            gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC
+        )
+    else:
+        gray_detect = gray
+
     faces = _face_detector.detectMultiScale(
-        gray, scaleFactor=1.1, minNeighbors=4, minSize=(48, 48)
+        gray_detect,
+        scaleFactor=1.08,
+        minNeighbors=4,
+        minSize=(40, 40),
     )
-    if not len(faces):
-        return None
-    x, y, w, h = max(faces, key=lambda box: int(box[2]) * int(box[3]))
-    pad_x, pad_y = int(w * 0.18), int(h * 0.18)
-    x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
-    x1, y1 = min(rgb.shape[1], x + w + pad_x), min(rgb.shape[0], y + h + pad_y)
-    return Image.fromarray(rgb[y0:y1, x0:x1])
+    if len(faces) == 0:
+        return []
+
+    # Keep the largest distinct detections and map coordinates back to source.
+    faces = sorted(faces, key=lambda box: int(box[2]) * int(box[3]), reverse=True)
+    crops = []
+    accepted = []
+    h_img, w_img = rgb.shape[:2]
+    for x, y, w, h in faces:
+        x, y, w, h = [int(round(v / scale)) for v in (x, y, w, h)]
+        # Suppress near-duplicate nested detections.
+        cx, cy = x + w / 2, y + h / 2
+        if any(
+            abs(cx - acx) < 0.35 * max(w, aw)
+            and abs(cy - acy) < 0.35 * max(h, ah)
+            for acx, acy, aw, ah in accepted
+        ):
+            continue
+        accepted.append((cx, cy, w, h))
+        pad_x, pad_y = int(w * 0.25), int(h * 0.25)
+        x0, y0 = max(0, x - pad_x), max(0, y - pad_y)
+        x1, y1 = min(w_img, x + w + pad_x), min(h_img, y + h + pad_y)
+        if x1 > x0 and y1 > y0:
+            crops.append(Image.fromarray(rgb[y0:y1, x0:x1]))
+        if len(crops) >= max_faces:
+            break
+    return crops
+
+@torch.inference_mode()
+def _score_image(image: Image.Image) -> dict:
+    model = _load_model()
+    crops = _face_crops(image, max_faces=5)
+    if not crops:
+        return {
+            "label_id": -1,
+            "label": "Inconclusive",
+            "confidence": 0.5,
+            "fake_probability": 0.5,
+            "real_probability": 0.5,
+            "decision_threshold": 0.5,
+            "model": "DeepShield EfficientNet-B4",
+            "input_scope": "unsupported: no detectable face",
+            "faces_detected": 0,
+            "reason": "This model is trained for face images. No face was detected, so this image cannot be assessed by this model.",
+            "uncertainty_std": 0.0,
+        }
+
+    # Batch all detected faces through one forward pass.
+    batch = torch.stack([_transform(crop) for crop in crops], dim=0)
+    p_real_values = model(batch).reshape(-1).detach().cpu().numpy().astype(float)
+    p_fake_values = 1.0 - p_real_values
+    # Average across faces so one incidental crop does not dominate the image's
+    # face-screening summary. These remain face-level scores, not image truth.
+    p_fake = float(np.mean(p_fake_values))
+    p_real = 1.0 - p_fake
+    label_id, label = _decision(p_fake)
+    return {
+        "label_id": label_id,
+        "label": label,
+        "confidence": max(p_real, p_fake) if label_id >= 0 else 0.5,
+        "fake_probability": p_fake,
+        "real_probability": p_real,
+        "face_fake_probabilities": [round(float(v), 4) for v in p_fake_values],
+        "faces_detected": len(crops),
+        "decision_threshold": 0.5,
+        "decision_band": [0.35, 0.65],
+        "model": "DeepShield EfficientNet-B4",
+        "input_scope": "detected face crops (up to five)",
+        "uncertainty_std": float(np.std(p_fake_values)),
+        "reason": "Aggregated score across detected faces only; this is not a verified whole-image authenticity classification.",
+    }
+
+
+def predict_image_bytes(raw: bytes) -> dict:
+    """Screen all detected faces; never claim whole-image authenticity."""
+    with Image.open(io.BytesIO(raw)) as image:
+        return _score_image(image)
 
 
 def _decision(p_fake: float):
