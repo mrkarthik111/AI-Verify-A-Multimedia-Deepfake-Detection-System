@@ -141,8 +141,10 @@ def _metrics_ranges_for_media(media_kind: str) -> dict:
 def _deepfake_type(media_kind: str, filename: str, out: dict) -> str:
     # Heuristic classification based on media kind and label.
     label = (out.get("label") or "").lower()
-    if "inconclusive" in label or "unsupported" in label or "failed" in label or "error" in label:
+    if "inconclusive" in label or "unsupported" in label or "failed" in label or "error" in label or "potential" in label:
         return "Needs review"
+    if media_kind == "video":
+        return "Face-level analysis only; cannot verify whole-video AI generation"
     is_fake = "ai" in label or "fake" in label
     if not is_fake:
         return "Not AI (Real)"
@@ -285,6 +287,9 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
     # Keep response format stable for the frontend.
     c0, c1 = _confidence_range(out)
     met = _metrics_ranges_for_media(media_kind)
+    # DeepShield frame scores have no validated project-specific video benchmark.
+    if media_kind == "video" and "DeepShield" in str(out.get("model", "")):
+        met = {"f1": None, "recall": None, "source": None}
     f1_range = met.get("f1")
     recall_range = met.get("recall")
     return {
@@ -375,6 +380,27 @@ async def analyze(media: UploadFile = File(...)):
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
             res = predict_pretrained_video_bytes(raw, suffix)
+            # A face classifier cannot prove that an entire video is real.
+            # Abstain rather than presenting a low face-fake score as a real video.
+            if res.get("label") == "Real":
+                res["label_id"] = -1
+                res["label"] = "Inconclusive"
+                res["confidence"] = 0.5
+                res["reason"] = (
+                    "No strong face-manipulation signal was found in sampled frames. "
+                    "This does not establish that the whole video is authentic or not AI-generated."
+                )
+            elif res.get("label") == "AI Generated (Fake)":
+                res["label"] = "Potential manipulated face"
+                res["label_id"] = -1
+                res["confidence"] = 0.5
+                res["reason"] = (
+                    "Sampled face frames show a possible manipulation signal. "
+                    "This model cannot determine whether the entire video was AI-generated."
+                )
+            # Frame-to-frame variation is not a calibrated confidence interval.
+            res["frame_score_std"] = res.pop("uncertainty_std", 0.0)
+            res["uncertainty_std"] = 0.0
         elif is_audio:
             # AUDIO DETECTION: Mel-spectrogram + AudioClassifier
             res = _analyze_audio(raw, suffix)
