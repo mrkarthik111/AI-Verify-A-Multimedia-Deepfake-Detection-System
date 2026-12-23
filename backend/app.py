@@ -388,18 +388,14 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
-            # Do not load the large face-only checkpoint for image uploads.
-            # It is not a whole-image detector and can restart the free Render
-            # instance under memory pressure. Abstain without running it.
+            # Run the available face-trained model and expose its result only
+            # as a face-screening signal, never as whole-image proof.
+            raw_screen = await run_in_threadpool(predict_pretrained_image_bytes, raw)
             res = {
-                "label_id": -1,
-                "label": "Inconclusive",
-                "confidence": 0.5,
-                "fake_probability": 0.5,
-                "model": "Whole-image detector unavailable",
-                "input_scope": "whole image",
-                "reason": "A validated whole-image authenticity model is not currently deployed. This upload requires manual review.",
-                "uncertainty_std": 0.0,
+                **raw_screen,
+                "screening_scope": "detected face crops only; not whole-image authenticity",
+                "face_screening_label": raw_screen.get("label", "Unknown"),
+                "note": "This is a face-level model signal, not proof that the complete image is real or AI-generated.",
             }
 
         elif is_video:
