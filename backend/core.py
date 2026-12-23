@@ -786,11 +786,13 @@ def build_inference_pack(model_dir: str = "dataset", arch: str = "resnet50", dev
     model = ResNetBackbone(arch=arch).to(d).eval()
     model_path = Path(model_dir) / "media_detector.pt"
     
-    if model_path.exists():
-        model.load_state_dict(torch.load(model_path, map_location=d), strict=False)
-        logger.info(f"Loaded model from {model_path}")
-    else:
-        logger.warning(f"Model not found at {model_path}, using untrained weights")
+    if not model_path.is_file():
+        raise FileNotFoundError(
+            f"Required image model weights are missing: {model_path}. "
+            "Train the image model before enabling image/video inference."
+        )
+    model.load_state_dict(torch.load(model_path, map_location=d), strict=True)
+    logger.info(f"Loaded trained image model from {model_path}")
     
     # Load temperature scaler
     scaler = TemperatureScaler().to(d)
@@ -959,12 +961,12 @@ def load_video_model(weights_path: str, device: Optional[torch.device] = None) -
     d = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     m = CNNLSTM().to(d).eval()
     try:
-        m.load_state_dict(torch.load(p, map_location=d), strict=False)
+        m.load_state_dict(torch.load(p, map_location=d), strict=True)
         logger.info(f"Loaded video model from {p}")
+        return m
     except Exception as e:
-        logger.warning(f"Failed to load video model: {e}")
-    
-    return m
+        logger.warning(f"Video model could not be loaded; temporal video inference is disabled: {e}")
+        return None
 
 
 @torch.no_grad()
