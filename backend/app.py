@@ -382,15 +382,12 @@ async def analyze(media: UploadFile = File(...)):
             # Stable fallback: run lightweight face screening, but abstain on
             # whole-image authenticity because this model is not validated for all image types.
             raw_screen = await run_in_threadpool(predict_pretrained_image_bytes, raw)
+            # Report the model's actual face-crop screening prediction, but make
+            # its limited scope explicit; it is not a whole-image authenticity verdict.
             res = {
                 **raw_screen,
-                "raw_face_screening": {
-                    "model_label": raw_screen.get("label", "Unknown"),
-                    "model_fake_probability": float(raw_screen.get("fake_probability", 0.5)),
-                    "scope": "largest detected face only; not whole-image authenticity",
-                },
-                "label_id": -1, "label": "Inconclusive", "confidence": 0.5,
-                "reason": "The available lightweight model screens face crops only. It cannot reliably classify every image category, so this upload requires manual review.",
+                "screening_scope": "largest detected face only; not whole-image authenticity",
+                "note": "This is a face-level screening prediction from DeepShield, not proof that the entire image is real or AI-generated.",
             }
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
