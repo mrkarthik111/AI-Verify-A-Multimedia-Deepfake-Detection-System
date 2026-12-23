@@ -18,7 +18,6 @@ from starlette.concurrency import run_in_threadpool
 # CORE DETECTION MODULES (imported from core.py)
 from core import (
     build_inference_pack,
-    load_audio_model,
     load_video_model,
     predict_audio_file,
     predict_image_bytes as predict_legacy_image_bytes,
@@ -85,7 +84,9 @@ VIDEO_MTIME = VIDEO_MODEL_FILE.stat().st_mtime if VIDEO_MODEL_FILE.exists() else
 # LOCATION: predict_audio_file() in core.py
 # ============================================
 AUDIO_MODEL_FILE = DATASET_DIR / "audio_classifier.pt"
-AUDIO_MODEL = load_audio_model(str(AUDIO_MODEL_FILE), device=PACK.device if PACK else None)
+# Keep audio weights off the resident model set at startup. The audio inference
+# function loads the checkpoint only while handling an audio request.
+AUDIO_MODEL = str(AUDIO_MODEL_FILE) if AUDIO_MODEL_FILE.is_file() else None
 AUDIO_MTIME = AUDIO_MODEL_FILE.stat().st_mtime if AUDIO_MODEL_FILE.exists() else 0.0
 
 # PERFORMANCE: In-memory result caching to avoid reprocessing same files
@@ -205,7 +206,8 @@ def _refresh_if_models_changed() -> None:
     am = AUDIO_MODEL_FILE.stat().st_mtime if AUDIO_MODEL_FILE.exists() else 0.0
     if am != AUDIO_MTIME:
         # Audio model was updated (or removed/added).
-        AUDIO_MODEL = load_audio_model(str(AUDIO_MODEL_FILE), device=PACK.device if PACK else None)
+        # Store only the checkpoint path; load weights on demand during audio inference.
+        AUDIO_MODEL = str(AUDIO_MODEL_FILE) if AUDIO_MODEL_FILE.is_file() else None
         AUDIO_MTIME = am
         RESULT_CACHE = {}
         logger.info(f"✓ Reloaded audio model" if AUDIO_MODEL else "✓ Audio model not available")
