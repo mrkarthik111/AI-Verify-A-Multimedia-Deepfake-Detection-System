@@ -13,3 +13,5 @@ soundfile
 noisereduce
 timm
 huggingface_hub
+onnxruntime==1.20.1
+transformers>=4.49.0,<5
