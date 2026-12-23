@@ -319,8 +319,8 @@ def health():
     return {
         "ok": AUDIO_MODEL is not None or PACK is not None or pretrained_image_model_is_loaded(),
         "image_model_loaded": pretrained_image_model_is_loaded() or PACK is not None,
-        "image_model": "Tamarillo SigLIP2 whole-image AI forensics detector (lazy-loaded ONNX)",
-        "image_scope": "entire uploaded image including portraits, animals, landscapes, artwork and screenshots; small edited regions are not localized",
+        "image_model": "DeepShield EfficientNet-B4 face-crop screening (lazy-loaded)",
+        "image_scope": "face crops only; not a general whole-image detector",
         "video_temporal_model_loaded": VIDEO_MODEL is not None,
         "video_method": "sampled-frame face scoring; not a full-scene synthetic-video detector",
         "audio_model_loaded": AUDIO_MODEL is not None,
@@ -379,8 +379,19 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
-            # One unified model analyzes the entire image, regardless of subject category.
-            res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
+            # Stable fallback: run lightweight face screening, but abstain on
+            # whole-image authenticity because this model is not validated for all image types.
+            raw_screen = await run_in_threadpool(predict_pretrained_image_bytes, raw)
+            res = {
+                **raw_screen,
+                "raw_face_screening": {
+                    "model_label": raw_screen.get("label", "Unknown"),
+                    "model_fake_probability": float(raw_screen.get("fake_probability", 0.5)),
+                    "scope": "largest detected face only; not whole-image authenticity",
+                },
+                "label_id": -1, "label": "Inconclusive", "confidence": 0.5,
+                "reason": "The available lightweight model screens face crops only. It cannot reliably classify every image category, so this upload requires manual review.",
+            }
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
