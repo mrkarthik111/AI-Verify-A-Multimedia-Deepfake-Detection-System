@@ -2,6 +2,31 @@
 name = "ai-verify"
 version = "3.0.0"
 requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "python-multipart",
+  "numpy==1.26.4",
+  "pillow",
+  "opencv-python-headless==4.10.0.84",
+  "scikit-learn",
+  "torch==2.5.1+cpu",
+  "torchvision==0.20.1+cpu",
+  "librosa",
+  "soundfile",
+  "noisereduce",
+  "timm",
+  "huggingface_hub",
+]
 
 [tool.vercel]
 entrypoint = "app:app"
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+default = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
