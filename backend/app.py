@@ -50,14 +50,19 @@ VIDEO_MODEL_FILE = DATASET_DIR / "video_cnn_lstm.pt"
 # LIBRARY: TorchVision, PyTorch
 # ALGORITHM: ResNet50 with MC Dropout for uncertainty estimation
 # ============================================
-try:
-    PACK = build_inference_pack(model_dir=str(DATASET_DIR), arch="resnet50")
-    PACK_MTIME = MODEL_FILE.stat().st_mtime if MODEL_FILE.exists() else 0.0
-    logger.info("✓ Image model loaded successfully (ResNet50)")
-except Exception as e:
-    logger.error(f"Failed to load image model: {e}")
+if MODEL_FILE.is_file():
+    try:
+        PACK = build_inference_pack(model_dir=str(DATASET_DIR), arch="resnet50")
+        PACK_MTIME = MODEL_FILE.stat().st_mtime
+        logger.info("Image model loaded successfully (ResNet50)")
+    except Exception as e:
+        logger.error(f"Failed to load trained image model: {e}")
+        PACK = None
+        PACK_MTIME = 0.0
+else:
     PACK = None
     PACK_MTIME = 0.0
+    logger.warning("Image/video frame detection disabled: dataset/media_detector.pt is missing")
 
 # ============================================
 # VIDEO DETECTION: CNN-LSTM model loaded here
@@ -153,15 +158,23 @@ def _refresh_if_models_changed() -> None:
     global PACK, PACK_MTIME, VIDEO_MODEL, VIDEO_MTIME, AUDIO_MODEL, AUDIO_MTIME, RESULT_CACHE
     
     m = MODEL_FILE.stat().st_mtime if MODEL_FILE.exists() else 0.0
-    if PACK is None or m != PACK_MTIME:
-        # Image model was updated (for example after training).
-        try:
-            PACK = build_inference_pack(model_dir=str(DATASET_DIR), arch="resnet50")
-            PACK_MTIME = m
+    if m != PACK_MTIME or (PACK is None and MODEL_FILE.is_file()):
+        # Never initialize an untrained network when model weights are absent.
+        if MODEL_FILE.is_file():
+            try:
+                PACK = build_inference_pack(model_dir=str(DATASET_DIR), arch="resnet50")
+                PACK_MTIME = m
+                RESULT_CACHE = {}
+                logger.info("Reloaded trained image model")
+            except Exception as e:
+                PACK = None
+                PACK_MTIME = m
+                logger.error(f"Failed to reload trained image model: {e}")
+        else:
+            PACK = None
+            PACK_MTIME = 0.0
             RESULT_CACHE = {}
-            logger.info("✓ Reloaded image model")
-        except Exception as e:
-            logger.error(f"Failed to reload image model: {e}")
+            logger.warning("Image/video frame detection disabled: media_detector.pt is missing")
 
     vm = VIDEO_MODEL_FILE.stat().st_mtime if VIDEO_MODEL_FILE.exists() else 0.0
     if vm != VIDEO_MTIME:
@@ -289,9 +302,18 @@ def _payload(out: dict, h: str, media_kind: str, filename: str) -> dict:
 def health():
     # Small health endpoint so we can quickly check server status.
     return {
-        "ok": PACK is not None,
-        "model": str(MODEL_FILE.name),
-        "version": "3.0.0 (ResNet50)",
+        "ok": PACK is not None or AUDIO_MODEL is not None,
+        "image_model_loaded": PACK is not None,
+        "video_temporal_model_loaded": VIDEO_MODEL is not None,
+        "audio_model_loaded": AUDIO_MODEL is not None,
+        "missing_models": [
+            name for name, present in (
+                ("media_detector.pt", PACK is not None),
+                ("video_cnn_lstm.pt", VIDEO_MODEL is not None),
+                ("audio_classifier.pt", AUDIO_MODEL is not None),
+            ) if not present
+        ],
+        "version": "3.0.0",
     }
 
 
@@ -310,10 +332,7 @@ async def analyze(media: UploadFile = File(...)):
     # 1) Make sure latest models are in memory.
     _refresh_if_models_changed()
     
-    if PACK is None:
-        return JSONResponse({"result": "Model not loaded", "error": "Server model failed to load"}, status_code=503)
-
-    # 2) Read uploaded file bytes.
+    # 2) Read uploaded file bytes. Audio inference does not depend on the image model.
     raw = await media.read()
     if not raw:
         return JSONResponse({"result": "Invalid file", "error": "empty upload"}, status_code=400)
@@ -338,10 +357,20 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if ctype.startswith("image/"):
-            # IMAGE DETECTION: ResNet50 inference
+            if PACK is None:
+                return JSONResponse({
+                    "result": "Image model unavailable",
+                    "error": "dataset/media_detector.pt is missing or could not be loaded. Train and add the image model weights."
+                }, status_code=503)
+            # IMAGE DETECTION: trained ResNet50 inference
             res = predict_image_bytes(PACK, raw)
         elif is_video:
-            # VIDEO DETECTION: Frame-based + temporal analysis
+            if PACK is None:
+                return JSONResponse({
+                    "result": "Video frame model unavailable",
+                    "error": "dataset/media_detector.pt is missing or could not be loaded. Train and add the image model weights."
+                }, status_code=503)
+            # VIDEO DETECTION: frame-based analysis; CNN-LSTM is optional
             res = _analyze_video(raw, suffix)
         elif ctype.startswith("audio/"):
             # AUDIO DETECTION: Mel-spectrogram + AudioClassifier
