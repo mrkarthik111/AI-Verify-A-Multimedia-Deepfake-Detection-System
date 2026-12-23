@@ -42,17 +42,18 @@
         <!-- JAVASCRIPT: Detection logic and result handling -->
        <script src="config.js"></script>
        <script type="module">
-        import TuberCursor from "https://cdn.jsdelivr.net/npm/threejs-components@0.0.19/build/cursors/tubes1.min.js"
-
-    const tubesapp=TuberCursor(document.getElementById("canvas"),{
-        tubes:{
-          colors:["#f967fb", "#53bc28", "#6958d5"],
-          lights:{
-            intensity:200,
-            colors:["#83f36e", "#fe8a2e", "#ff008a", "#60aed5"]
-          }
-        }
-    })
+        // Decorative cursor is optional; a CDN failure must not stop media analysis.
+        import("https://cdn.jsdelivr.net/npm/threejs-components@0.0.19/build/cursors/tubes1.min.js")
+          .then(({ default: TuberCursor }) => {
+            const canvas = document.getElementById("canvas");
+            if (canvas) TuberCursor(canvas, {
+              tubes: {
+                colors: ["#f967fb", "#53bc28", "#6958d5"],
+                lights: { intensity: 200, colors: ["#83f36e", "#fe8a2e", "#ff008a", "#60aed5"] }
+              }
+            });
+          })
+          .catch((error) => console.warn("Decorative cursor unavailable; continuing scan.", error));
   const API_BASE_URL = (window.AI_VERIFY_API_BASE_URL || "").replace(/\/$/, "");
   const preview = document.getElementById('preview');
   const resultEl = document.getElementById('results');
