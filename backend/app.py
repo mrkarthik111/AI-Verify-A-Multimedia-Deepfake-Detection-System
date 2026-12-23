@@ -66,7 +66,7 @@ if MODEL_FILE.is_file():
 else:
     PACK = None
     PACK_MTIME = 0.0
-    logger.warning("Image/video frame detection disabled: dataset/media_detector.pt is missing")
+    logger.info("Optional legacy media_detector.pt missing; image/video requests use the separate lazy-loaded DeepShield adapter")
 
 # ============================================
 # VIDEO DETECTION: CNN-LSTM model loaded here
@@ -182,7 +182,7 @@ def _refresh_if_models_changed() -> None:
             PACK = None
             PACK_MTIME = 0.0
             RESULT_CACHE = {}
-            logger.warning("Image/video frame detection disabled: media_detector.pt is missing")
+            logger.info("Optional legacy media_detector.pt not installed; DeepShield remains the image/video inference path")
 
     vm = VIDEO_MODEL_FILE.stat().st_mtime if VIDEO_MODEL_FILE.exists() else 0.0
     if vm != VIDEO_MTIME:
