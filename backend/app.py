@@ -379,24 +379,25 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
-            # Stable fallback: run lightweight face screening, but abstain on
-            # whole-image authenticity because this model is not validated for all image types.
+            # Multi-face screening. DeepShield is trained on face images, so
+            # expose a face-level result and never label the whole image as real/fake.
             raw_screen = await run_in_threadpool(predict_pretrained_image_bytes, raw)
-            # DeepShield is a face-crop model, not a whole-image authenticity detector.
-            # Never promote a low face-fake score into a whole-image "Real" verdict.
             res = {
                 **raw_screen,
-                "screening_scope": "largest detected face only; not whole-image authenticity",
-                "note": "DeepShield only screens the largest detected face. A face-level score cannot establish whether the complete image is real or AI-generated.",
+                "screening_scope": "detected face crops only; not whole-image authenticity",
+                "face_screening_label": raw_screen.get("label", "Unknown"),
+                "note": "Scores aggregate up to five detected faces. They do not establish whether the complete image is authentic or AI-generated.",
             }
-            # Preserve the model's actual face-level classification and probability.
-            # Do not force all low-score samples into the same Inconclusive/0.5 output.
-            # The scope warning remains explicit: this is not a whole-image verdict.
-            res["face_screening_label"] = raw_screen.get("label", "Unknown")
-            res["reason"] = (
-                "This result describes the detected face only. It is not a verified "
-                "classification of the complete image."
-            )
+            if raw_screen.get("label") == "Real":
+                res["label"] = "Face screening: likely real"
+                res["reason"] = "No strong manipulation signal was found in the detected faces. This is not proof that the complete image is authentic."
+            elif raw_screen.get("label") == "AI Generated (Fake)":
+                res["label"] = "Face screening: potential manipulation"
+                res["reason"] = "A manipulation signal was found in one or more detected faces. This does not classify the complete image."
+            else:
+                res["label"] = "Inconclusive"
+                res["reason"] = raw_screen.get("reason", "The face screening score is inconclusive.")
+
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
