@@ -207,3 +207,26 @@ http://localhost:3000/health
 ```
 
 The response reports whether the image, temporal-video, and audio models loaded. Do not claim image/video detection is operational until the required trained weights are present and tested.
+
+
+## Deployment setup
+
+### Frontend (Vercel)
+
+The static frontend is deployed from the repository root. Keep `index.html`, `scan.html`, `about.html`, `home.css`, and `config.js` in the repository root.
+
+### Backend (Render)
+
+A Render Blueprint is provided in `render.yaml`; it builds the FastAPI backend from the root `Dockerfile` and uses `/health` as the health check. The Starter plan is specified because the PyTorch/OpenCV stack is memory-intensive; the free web-service tier is not a reliable target for this backend.
+
+After the Render service is deployed, set the backend's public HTTPS URL in the root `config.js`:
+
+```js
+window.AI_VERIFY_API_BASE_URL = "https://YOUR-BACKEND.onrender.com";
+```
+
+Commit the change so Vercel republishes the frontend. Then check `https://YOUR-BACKEND.onrender.com/health`. The API can serve audio only when the included audio weights load; image and video frame detection require the separately trained `dataset/media_detector.pt`, and temporal video detection additionally requires `dataset/video_cnn_lstm.pt`. Do not advertise those model paths as active until the weights are trained, installed, and validated.
+
+### Model files
+
+Do not commit large model weights or restricted datasets to GitHub. Store authorized weights in an appropriate private artifact store or persistent service storage, then mount/copy them into `/app/dataset` at runtime. FaceForensics++ and DFDC data must be used under their respective access and redistribution terms.
