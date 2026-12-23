@@ -255,9 +255,9 @@
         <p style="margin-top:10px;color:white"><strong>Detection category:</strong> ${escapeHTML(deepfakeType)}</p>
         <div style="color:#e5e7eb;font-size:14px;margin-top:12px;padding:15px;background:rgba(20,20,20,0.35);border-radius:10px;">
           <p><strong>Model:</strong> ${escapeHTML(modelName)}</p>
-          <p><strong>Confidence:</strong> ${escapeHTML(confRange)}</p>
-          <p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p>
-          <p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p>
+          <p><strong>Decision score:</strong> ${escapeHTML(confRange)} <span>(not independently calibrated)</span></p>
+          ${data.f1_range && data.recall_range ? `<p><strong>F1 score:</strong> ${escapeHTML(f1Range)}</p><p><strong>Recall:</strong> ${escapeHTML(recallRange)}</p>` : '<p>Validated F1/recall metrics are not available for this model.</p>'}
+          ${details.frame_score_std !== undefined ? `<p><strong>Frame score variation:</strong> ${(Number(details.frame_score_std) * 100).toFixed(1)}%</p>` : ''}
           ${reason ? `<p><strong>Note:</strong> ${escapeHTML(reason)}</p>` : ''}
         </div>
         <div style="color:#9ca3af;font-size:14px;margin-top:15px;padding:10px;background:rgba(100,100,100,0.1);border-radius:8px;">
