@@ -158,3 +158,52 @@ Verify dataset structure
 Try retraining with --adv-train flag
 Test with smaller batch size if OOM
 Good luck! 🎯
+
+
+## Model-weight status and setup
+
+The repository currently includes `dataset/audio_classifier.pt`, but does not include the trained image weights (`dataset/media_detector.pt`) or temporal video weights (`dataset/video_cnn_lstm.pt`). These files are model parameters, not source-code files; they cannot be recreated by renaming another file or by creating an empty placeholder.
+
+Until trained weights are supplied:
+- Audio inference can use the included audio model.
+- Image inference returns HTTP 503 with a clear missing-model message.
+- Video frame inference returns HTTP 503 because it uses the image model.
+- CNN-LSTM temporal video analysis remains disabled until its weights are supplied.
+
+### Train the image model
+
+Prepare a labeled image dataset with this structure (the folders must contain actual training images):
+
+```text
+dataset/
+  real/
+  fake/
+```
+
+From the `backend` directory, run:
+
+```bash
+python train.py train-image --dataset ../dataset --arch resnet50 --epochs 12 --batch 16 --adv-train
+```
+
+The training command should produce `../dataset/media_detector.pt` along with calibration and metrics files. Use a properly labeled and representative dataset; do not treat the reported metrics as validated unless evaluated on a separate test set.
+
+### Train the temporal video model (optional)
+
+Prepare the FaceForensics++ data in the layout expected by the training script, then run:
+
+```bash
+python train.py train-video --ffpp ../ffpp_data --epochs 8 --batch 4 --frames 12 --adv-train
+```
+
+This should produce `../dataset/video_cnn_lstm.pt`. The video model is optional: video frame analysis uses the trained image model, while the CNN-LSTM adds temporal analysis.
+
+### Check model availability
+
+Start the backend and open:
+
+```text
+http://localhost:3000/health
+```
+
+The response reports whether the image, temporal-video, and audio models loaded. Do not claim image/video detection is operational until the required trained weights are present and tested.
