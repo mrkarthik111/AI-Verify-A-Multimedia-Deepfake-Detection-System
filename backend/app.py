@@ -147,8 +147,8 @@ def _deepfake_type(media_kind: str, filename: str, out: dict) -> str:
         return "Needs review"
     if media_kind == "video":
         return "Face-level analysis only; cannot verify whole-video AI generation"
-    if media_kind == "image" and "face-level" in label:
-        return "Face-level screening only"
+    if media_kind == "image" and "inconclusive" in label:
+        return "Whole-image screening; needs review"
     is_fake = "ai" in label or "fake" in label
     if not is_fake:
         return "Not AI (Real)"
@@ -319,8 +319,8 @@ def health():
     return {
         "ok": AUDIO_MODEL is not None or PACK is not None or pretrained_image_model_is_loaded(),
         "image_model_loaded": pretrained_image_model_is_loaded() or PACK is not None,
-        "image_model": "DeepShield EfficientNet-B4 face-crop detector (lazy-loaded); not a general full-scene detector",
-        "image_scope": "human-face manipulation screening only; non-face and uncertain inputs require review",
+        "image_model": "Tamarillo SigLIP2 whole-image AI forensics detector (lazy-loaded ONNX)",
+        "image_scope": "entire uploaded image including portraits, animals, landscapes, artwork and screenshots; small edited regions are not localized",
         "video_temporal_model_loaded": VIDEO_MODEL is not None,
         "video_method": "sampled-frame face scoring; not a full-scene synthetic-video detector",
         "audio_model_loaded": AUDIO_MODEL is not None,
@@ -379,26 +379,8 @@ async def analyze(media: UploadFile = File(...)):
     try:
         # 6) Route to the correct detection pipeline by MIME type.
         if is_image:
-            # DeepShield is face-image trained; non-face images return Inconclusive.
+            # One unified model analyzes the entire image, regardless of subject category.
             res = await run_in_threadpool(predict_pretrained_image_bytes, raw)
-            # This face-crop checkpoint is not validated for general AI-image
-            # detection. Preserve its raw score for diagnostics, but abstain from
-            # an authenticity verdict to avoid false positives/negatives.
-            raw_face_label = res.get("label", "Unknown")
-            raw_face_probability = float(res.get("fake_probability", 0.5))
-            res["raw_face_screening"] = {
-                "model_label": raw_face_label,
-                "model_fake_probability": raw_face_probability,
-                "scope": "detected face crop only; not validated for general AI-image detection",
-            }
-            res["label_id"] = -1
-            res["label"] = "Inconclusive"
-            res["confidence"] = 0.5
-            res["reason"] = (
-                "The available model only screens face crops and failed to distinguish "
-                "the supplied real and AI-generated test examples reliably. No whole-image "
-                "authenticity verdict is provided."
-            )
         elif is_video:
             # Sampled-frame face analysis using the same pretrained detector.
             # This is not a temporal CNN-LSTM model.
