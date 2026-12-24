@@ -62,6 +62,12 @@ def _load_model():
     if _model is not None:
         return _model
     torch.set_num_threads(1)
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        pass
+    # OpenCV may otherwise create worker threads that add memory pressure.
+    cv2.setNumThreads(0)
     weight_path = hf_hub_download(repo_id=REPO_ID, filename="best_model.pth")
     model = DeepfakeDetector()
     state = torch.load(weight_path, map_location="cpu")
@@ -141,9 +147,16 @@ def _score_image(image: Image.Image) -> dict:
             "uncertainty_std": 0.0,
         }
 
-    # Batch all detected faces through one forward pass.
-    batch = torch.stack([_transform(crop) for crop in crops], dim=0)
-    p_real_values = model(batch).reshape(-1).detach().cpu().numpy().astype(float)
+    # Score one face crop at a time. Batching up to five EfficientNet-B4
+    # crops caused peak RAM spikes on Render's 512 MiB free instance and
+    # could terminate the worker before FastAPI returned a response.
+    p_real_list = []
+    for crop in crops:
+        batch = _transform(crop).unsqueeze(0)
+        prediction = model(batch).reshape(-1)
+        p_real_list.append(float(prediction[0].item()))
+        del prediction, batch
+    p_real_values = np.asarray(p_real_list, dtype=float)
     p_fake_values = 1.0 - p_real_values
     # Average across faces so one incidental crop does not dominate the image's
     # face-screening summary. These remain face-level scores, not image truth.
