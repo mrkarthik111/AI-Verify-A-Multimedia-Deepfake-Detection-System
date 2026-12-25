@@ -7,6 +7,7 @@ face crops; this is frame aggregation, not a temporal deepfake model.
 from __future__ import annotations
 
 import io
+import gc
 import logging
 import tempfile
 from pathlib import Path
@@ -69,11 +70,22 @@ def _load_model():
     # OpenCV may otherwise create worker threads that add memory pressure.
     cv2.setNumThreads(0)
     weight_path = hf_hub_download(repo_id=REPO_ID, filename="best_model.pth")
+    # Memory-map the checkpoint and load weights-only to reduce peak RAM.
     model = DeepfakeDetector()
-    state = torch.load(weight_path, map_location="cpu")
+    try:
+        state = torch.load(
+            weight_path, map_location="cpu", mmap=True, weights_only=True
+        )
+    except TypeError:
+        state = torch.load(weight_path, map_location="cpu")
     if isinstance(state, dict) and "state_dict" in state:
         state = state["state_dict"]
-    model.load_state_dict(state, strict=True)
+    try:
+        model.load_state_dict(state, strict=True, assign=True)
+    except TypeError:
+        model.load_state_dict(state, strict=True)
+    del state
+    gc.collect()
     model.eval()
     _model = model
     logger.info("Loaded pretrained DeepShield EfficientNet-B4 checkpoint")
